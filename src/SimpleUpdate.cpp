@@ -29,7 +29,6 @@ struct Config {
   std::vector<Stage> stages;
   size_t max_sweeps;
   double trunc_err, convergence_err;
-  double bond_weight_k;
   unsigned long long seed;
   std::string initial_state;
   double initial_product_seed;
@@ -443,7 +442,6 @@ Config LoadConfig(const fs::path &path) {
   c.max_sweeps = j.value("max_sweeps", static_cast<size_t>(40000));
   c.trunc_err = j.value("trunc_err", 1e-12);
   c.convergence_err = j.value("convergence_error", 1e-12);
-  c.bond_weight_k = j.value("bond_weight_k", -1.0);
   c.seed = j.value("seed", 9ULL);
   c.initial_state = j.value("initial_state", std::string("fortran_random"));
   c.initial_product_seed = j.value("initial_product_seed", 1.0);
@@ -462,13 +460,8 @@ Config LoadConfig(const fs::path &path) {
   return c;
 }
 
-std::string CaseName(size_t D, double mu, double delta, double bond_weight_k = -1.0) {
-  std::string name =
-      "D=" + std::to_string(D) + "_mu=" + ToString(mu) + "_delta=" + ToString(delta);
-  if (std::abs(bond_weight_k + 1.0) > 1e-15) {
-    name += "_su_k=" + ToString(bond_weight_k);
-  }
-  return name;
+std::string CaseName(size_t D, double mu, double delta) {
+  return "D=" + std::to_string(D) + "_mu=" + ToString(mu) + "_delta=" + ToString(delta);
 }
 
 void RunCase(const Config &c, size_t D, double mu, double delta) {
@@ -486,7 +479,7 @@ void RunCase(const Config &c, size_t D, double mu, double delta) {
     vin = IndexT({even, odd}, TenIndexDirType::IN);
     vout = IndexT({even, odd}, TenIndexDirType::OUT);
   }
-  fs::path dir = c.output_root / CaseName(D, mu, delta, c.bond_weight_k);
+  fs::path dir = c.output_root / CaseName(D, mu, delta);
 
   Tensor T_A({ham.PhysIndexIn(), vin, vin, vin});
   Tensor T_B({ham.PhysIndexIn(), vout, vout, vout});
@@ -554,7 +547,7 @@ void RunCase(const Config &c, size_t D, double mu, double delta) {
         ham.EvolutionGate(BondDir::X, epsilon),
         ham.EvolutionGate(BondDir::Y, epsilon),
         ham.EvolutionGate(BondDir::Z, epsilon),
-        lambda_a, lambda_b, lambda_c, D, D, c.trunc_err, c.bond_weight_k);
+        lambda_a, lambda_b, lambda_c, D, D, c.trunc_err);
 
     for (size_t ls=0;ls<D;ls++){
       auto x=std::abs(lambda_a.GetElem({ls, ls})+lambda_b.GetElem({ls, ls})+lambda_c.GetElem({ls, ls}))/3.0;
@@ -597,7 +590,6 @@ void RunCase(const Config &c, size_t D, double mu, double delta) {
      << "D " << D << "\n"
      << "mu " << mu << "\n"
      << "delta " << delta << "\n"
-     << "bond_weight_k " << c.bond_weight_k << "\n"
      << "sweeps_done " << sweeps << "\n"
      << "final_error " << err << "\n"
      << "next_epsilon " << c.stages[stage].epsilon << "\n";
@@ -621,7 +613,7 @@ int main(int argc, char **argv) {
     for (size_t D : c.D) {
       for (double mu : c.mu) {
         for (double delta : c.delta) {
-          std::cout << "\n=== " << CaseName(D, mu, delta, c.bond_weight_k) << " ===\n";
+          std::cout << "\n=== " << CaseName(D, mu, delta) << " ===\n";
           RunCase(c, D, mu, delta);
         }
       }

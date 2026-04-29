@@ -78,24 +78,17 @@ inline Tensor SimpleUpdateComplexifyRealDiagonal(const RealTensor &diag) {
   return out;
 }
 
-inline Tensor SimpleUpdateDiagonalPowerTensor(
-    const Tensor &diag,
-    RealT exponent,
-    double tolerance = 1e-15) {
+inline Tensor InvertDiagonalTensor(const Tensor &diag, double tolerance) {
   Tensor out({diag.GetIndex(0), diag.GetIndex(1)});
   out.Fill(QNT(0), ElemT(0.0, 0.0));
   const auto shape = diag.GetShape();
   assert(shape.size() == 2);
   assert(shape[0] == shape[1]);
   for (size_t i = 0; i < shape[0]; ++i) {
-    const RealT value = std::abs(diag.GetElem({i, i}));
-    RealT powered = 0.0;
-    if (std::abs(exponent) <= tolerance) {
-      powered = 1.0;
-    } else if (exponent > 0.0 || value > tolerance) {
-      powered = std::pow(value, exponent);
+    const ElemT value = diag.GetElem({i, i});
+    if (std::abs(value) > tolerance) {
+      out.SetElem({i, i}, ElemT(1.0, 0.0) / value);
     }
-    out.SetElem({i, i}, ElemT(powered, 0.0));
   }
   return out;
 }
@@ -111,8 +104,6 @@ inline Tensor SimpleUpdateDiagonalPowerTensor(
 //   lambda_a:  [IN:0, OUT:1]   — weight on the active a-bond
 //   lambda_b:  [IN:0, OUT:1]   — weight on passive b-bond
 //   lambda_c:  [IN:0, OUT:1]   — weight on passive c-bond
-//   bond_weight_k: BTRG-style passive gauge. Passive legs absorb
-//                  lambda^((1-k)/2); k=-1 reproduces the old strategy.
 //
 // Output (modified in-place):
 //   T_A:       [m(IN:0), a(OUT:1), b(IN:2), c(IN:3)]   ← a-dir flipped by SVD
@@ -126,18 +117,10 @@ inline void SimpleUpdateBond(
     Tensor &lambda_a,
     const Tensor &lambda_b,
     const Tensor &lambda_c,
-    size_t Dmin, size_t Dmax, double trunc_err,
-    RealT bond_weight_k = static_cast<RealT>(-1.0))
+    size_t Dmin, size_t Dmax, double trunc_err)
 {
-  const RealT passive_weight_power =
-      static_cast<RealT>(0.5) * (static_cast<RealT>(1.0) - bond_weight_k);
-  const Tensor lambda_b_passive =
-      SimpleUpdateDiagonalPowerTensor(lambda_b, passive_weight_power);
-  const Tensor lambda_c_passive =
-      SimpleUpdateDiagonalPowerTensor(lambda_c, passive_weight_power);
-
   // ────────────────────────────────────────────────────────────────
-  // Step 1: Absorb λ_b^p into T_A on b-leg
+  // Step 1: Absorb λ_b into T_A on b-leg
   // ────────────────────────────────────────────────────────────────
   // T_A:    [m(IN:0), a(IN:1), b(IN:2),  c(IN:3)]
   // λ_b:   [IN:0, OUT:1]
@@ -145,16 +128,16 @@ inline void SimpleUpdateBond(
   //   ✓ IN pairs with OUT (inverse match)
   // Result: non-contracted of T_A = {0,1,3} then λ_b = {0}
   // → TA1: [m(IN:0), a(IN:1), c(IN:2), b'(IN:3)]
-  Tensor TA1 = ContractDiagPreserveLegDir(T_A, 2, lambda_b_passive);
+  Tensor TA1 = ContractDiagPreserveLegDir(T_A, 2, lambda_b);
 
   // ────────────────────────────────────────────────────────────────
-  // Step 2: Absorb λ_c^p into TA1 on c-leg
+  // Step 2: Absorb λ_c into TA1 on c-leg
   // ────────────────────────────────────────────────────────────────
   // TA1:   [m(IN:0), a(IN:1), c(IN:2), b'(IN:3)]
   // λ_c:   [IN:0, OUT:1]
   // Contract: TA1 axis 2 (c, IN)  ←→  λ_c axis 1 (OUT)
   // → TA2: [m(IN:0), a(IN:1), b'(IN:2), c'(IN:3)]
-  Tensor TA2 = ContractDiagPreserveLegDir(TA1, 2, lambda_c_passive);
+  Tensor TA2 = ContractDiagPreserveLegDir(TA1, 2, lambda_c);
 
   // ────────────────────────────────────────────────────────────────
   // Step 3: Absorb λ_a into TA2 on a-leg
@@ -167,7 +150,7 @@ inline void SimpleUpdateBond(
   Tensor TA3 = ContractDiagPreserveLegDir(TA2, 1, lambda_a);
 
   // ────────────────────────────────────────────────────────────────
-  // Step 4: Absorb λ_b^p into T_B on b-leg
+  // Step 4: Absorb λ_b into T_B on b-leg
   // ────────────────────────────────────────────────────────────────
   // T_B:   [m(IN:0), a(OUT:1), b(OUT:2), c(OUT:3)]
   // λ_b:   [IN:0, OUT:1]
@@ -175,16 +158,16 @@ inline void SimpleUpdateBond(
   //   ✓ OUT pairs with IN
   // → TB1: [m(IN:0), a(OUT:1), c(OUT:2), b'(OUT:3)]
   //   b' inherits λ_b's OUT(1) direction → OUT
-  Tensor TB1 = ContractDiagPreserveLegDir(T_B, 2, lambda_b_passive);
+  Tensor TB1 = ContractDiagPreserveLegDir(T_B, 2, lambda_b);
 
   // ────────────────────────────────────────────────────────────────
-  // Step 5: Absorb λ_c^p into TB1 on c-leg
+  // Step 5: Absorb λ_c into TB1 on c-leg
   // ────────────────────────────────────────────────────────────────
   // TB1:   [m(IN:0), a(OUT:1), c(OUT:2), b'(OUT:3)]
   // λ_c:   [IN:0, OUT:1]
   // Contract: TB1 axis 2 (c, OUT)  ←→  λ_c axis 0 (IN)
   // → TB2: [m(IN:0), a(OUT:1), b'(OUT:2), c'(OUT:3)]
-  Tensor TB2 = ContractDiagPreserveLegDir(TB1, 2, lambda_c_passive);
+  Tensor TB2 = ContractDiagPreserveLegDir(TB1, 2, lambda_c);
 
   // ────────────────────────────────────────────────────────────────
   // Step 6: Contract gate with TA3 on site A's physical index
@@ -260,30 +243,28 @@ inline void SimpleUpdateBond(
   lambda_a = SimpleUpdateComplexifyRealDiagonal(S_svd);
 
   // ────────────────────────────────────────────────────────────────
-  // Step 11: Remove λ_b^p from U_svd's bA-leg
+  // Step 11: Remove λ_b from U_svd's bA-leg
   // ────────────────────────────────────────────────────────────────
   // U_svd:    [m'A(IN:0), bA(IN:1), cA(IN:2), a_new(OUT:3)]
-  // λ_b_unweight:  [IN:0, OUT:1]  with λ_b^(-p) values
+  // λ_b_inv:  [IN:0, OUT:1]  with 1/λ_b values
   //
   // Contract: U_svd axis 1 (bA, IN) ←→ λ_b_inv axis 1 (OUT)
   // → U1: [m'A(IN:0), cA(IN:1), a_new(OUT:2), b(IN:3)]
-  Tensor lambda_b_unweight =
-      SimpleUpdateDiagonalPowerTensor(lambda_b, -passive_weight_power);
+  Tensor lambda_b_inv = InvertDiagonalTensor(lambda_b, 1e-15);
 
-  Tensor U1 = ContractDiagPreserveLegDir(U_svd, 1, lambda_b_unweight);
+  Tensor U1 = ContractDiagPreserveLegDir(U_svd, 1, lambda_b_inv);
 
   // ────────────────────────────────────────────────────────────────
-  // Step 12: Remove λ_c^p from U1's cA-leg
+  // Step 12: Remove λ_c from U1's cA-leg
   // ────────────────────────────────────────────────────────────────
   // U1:       [m'A(IN:0), cA(IN:1), a_new(OUT:2), b(IN:3)]
-  // λ_c_unweight:  [IN:0, OUT:1]
+  // λ_c_inv:  [IN:0, OUT:1]
   //
   // Contract: U1 axis 1 (cA, IN) ←→ λ_c_inv axis 1 (OUT)
   // → U2: [m'A(IN:0), a_new(OUT:1), b(IN:2), c(IN:3)]
-  Tensor lambda_c_unweight =
-      SimpleUpdateDiagonalPowerTensor(lambda_c, -passive_weight_power);
+  Tensor lambda_c_inv = InvertDiagonalTensor(lambda_c, 1e-15);
 
-  Tensor U2 = ContractDiagPreserveLegDir(U1, 1, lambda_c_unweight);
+  Tensor U2 = ContractDiagPreserveLegDir(U1, 1, lambda_c_inv);
 
   // ────────────────────────────────────────────────────────────────
   // Step 13: Form new T_A — transpose to standard leg order [m,a,b,c]
@@ -294,25 +275,25 @@ inline void SimpleUpdateBond(
   T_A = std::move(U2);
 
   // ────────────────────────────────────────────────────────────────
-  // Step 14: Remove λ_b^p from Vt_svd's bB-leg
+  // Step 14: Remove λ_b from Vt_svd's bB-leg
   // ────────────────────────────────────────────────────────────────
   // Vt_svd: [a_new(IN:0), m'B(IN:1), bB(OUT:2), cB(OUT:3)]
-  // λ_b_unweight: [IN:0, OUT:1]
+  // λ_b_inv: [IN:0, OUT:1]
   //
   // Contract: Vt_svd axis 2 (bB, OUT) ←→ λ_b_inv axis 0 (IN)
   //   ✓ OUT pairs with IN
   // → V1: [a_new(IN:0), m'B(IN:1), cB(OUT:2), b(OUT:3)]
-  Tensor V1 = ContractDiagPreserveLegDir(Vt_svd, 2, lambda_b_unweight);
+  Tensor V1 = ContractDiagPreserveLegDir(Vt_svd, 2, lambda_b_inv);
 
   // ────────────────────────────────────────────────────────────────
-  // Step 15: Remove λ_c^p from V1's cB-leg
+  // Step 15: Remove λ_c from V1's cB-leg
   // ────────────────────────────────────────────────────────────────
   // V1: [a_new(IN:0), m'B(IN:1), cB(OUT:2), b(OUT:3)]
-  // λ_c_unweight: [IN:0, OUT:1]
+  // λ_c_inv: [IN:0, OUT:1]
   //
   // Contract: V1 axis 2 (cB, OUT) ←→ λ_c_inv axis 0 (IN)
   // → V2: [a_new(IN:0), m'B(IN:1), b(OUT:2), c(OUT:3)]
-  Tensor V2 = ContractDiagPreserveLegDir(V1, 2, lambda_c_unweight);
+  Tensor V2 = ContractDiagPreserveLegDir(V1, 2, lambda_c_inv);
 
   // ────────────────────────────────────────────────────────────────
   // Step 16: Form new T_B — transpose to [m, a, b, c]
@@ -383,15 +364,14 @@ inline void SimpleUpdateSweep(
     Tensor &lambda_a,     // x-bond weight [IN, OUT]
     Tensor &lambda_b,     // y-bond weight [IN, OUT]
     Tensor &lambda_c,     // z-bond weight [IN, OUT]
-    size_t Dmin, size_t Dmax, double trunc_err,
-    RealT bond_weight_k = static_cast<RealT>(-1.0))
+    size_t Dmin, size_t Dmax, double trunc_err)
 {
   // ── x-bond (a-bond) update ──────────────────────────────────
   // T_A: [m, a, b, c]   T_B: [m, a, b, c]
   // Active bond at position 1 (a), passive bonds at positions 2,3 (b,c)
   SimpleUpdateBond(T_A, T_B, gate_x,
                    lambda_a, lambda_b, lambda_c,
-                   Dmin, Dmax, trunc_err, bond_weight_k);
+                   Dmin, Dmax, trunc_err);
 
   // ── y-bond (b-bond) update ──────────────────────────────────
   // Rotate: move b-bond to position 1
@@ -404,7 +384,7 @@ inline void SimpleUpdateSweep(
 
   SimpleUpdateBond(T_A, T_B, gate_y,
                    lambda_b, lambda_c, lambda_a,
-                   Dmin, Dmax, trunc_err, bond_weight_k);
+                   Dmin, Dmax, trunc_err);
 
   // Rotate back: perm {0,3,1,2}
   RotateLegsBackY(T_A);
@@ -421,7 +401,7 @@ inline void SimpleUpdateSweep(
 
   SimpleUpdateBond(T_A, T_B, gate_z,
                    lambda_c, lambda_a, lambda_b,
-                   Dmin, Dmax, trunc_err, bond_weight_k);
+                   Dmin, Dmax, trunc_err);
 
   // Rotate back: perm {0,2,3,1}
   RotateLegsBackZ(T_A);
