@@ -1,0 +1,30 @@
+{
+  "output_root": "runs/kitaev_benchmark_smoke",
+  "D": [4],
+  "mu": [50.0],
+  "delta": [0.0],
+  "max_sweeps": 40000,
+  "trunc_err": 1e-12,
+  "convergence_error": 1e-12,
+  "seed": 9,
+  "initial_state": "kitaev_111_staggered",
+  "initial_product_seed": 1.0,
+  "initial_virtual_noise": 0.05,
+  "epsilon_schedule": {
+    "initial": 1e-2,
+    "updates": [
+      {
+        "error_below": 1e-4,
+        "epsilon": 1e-3
+      },
+      {
+        "error_below": 1e-5,
+        "epsilon": 1e-4
+      },
+      {
+        "error_below": 1e-6,
+        "epsilon": 1e-5
+      }
+    ]
+  }
+}

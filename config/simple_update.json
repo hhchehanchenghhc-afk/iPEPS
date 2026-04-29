@@ -1,0 +1,28 @@
+{
+  "output_root": "runs/simple_update",
+  "D": [6],
+  "mu": [41],
+  "delta": [20],
+  "max_sweeps": 5000,
+  "trunc_err": 1e-12,
+  "convergence_error": 1e-12,
+  "seed": 9,
+  "initial_state": "random",
+  "epsilon_schedule": {
+    "initial": 1e-2,
+    "updates": [
+      {
+        "error_below": 1e-4,
+        "epsilon": 1e-3
+      },
+      {
+        "error_below": 1e-5,
+        "epsilon": 1e-4
+      },
+      {
+        "error_below": 1e-6,
+        "epsilon": 1e-5
+      }
+    ]
+  }
+}

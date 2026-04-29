@@ -1,0 +1,32 @@
+{
+  "output_root": "/share/home/weiyj/iPEPS/config/runs/kitaev_benchmark_smoke",
+  "init_from_dir": "/share/home/weiyj/iPEPS/config/runs/kitaev_benchmark_smoke/D=8_mu=50_delta=0/D=8_mu=50_delta=0",
+  "D": [10],
+  "mu": [50.0],
+  "delta": [0.0],
+  "max_sweeps": 20000,
+  "trunc_err": 1e-12,
+  "convergence_error": 1e-12,
+  "seed": 9,
+  "initial_state": "fortran_random",
+  "init_from_tensor_noise": 1e-4,
+  "init_from_lambda_seed": 1e-3,
+  "init_from_single_sector": true,
+  "epsilon_schedule": {
+    "initial": 1e-2,
+    "updates": [
+      {
+        "error_below": 1e-4,
+        "epsilon": 1e-3
+      },
+      {
+        "error_below": 1e-5,
+        "epsilon": 1e-4
+      },
+      {
+        "error_below": 1e-6,
+        "epsilon": 1e-5
+      }
+    ]
+  }
+}
