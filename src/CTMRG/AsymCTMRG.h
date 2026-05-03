@@ -513,7 +513,9 @@ inline void BuildPepsTorchGeneric4x4ProjectorsFromHalves(
   U_conj.Dag();
   TensorT P_raw;
   qlten::Contract(&top_half, {2, 3}, &U_conj, {0, 1}, &P_raw);
-  qlten::Contract(&P_raw, {2}, &sigma_inv_sqrt, {0}, P_l);
+  // sigma_inv_sqrt has SVD bond order [mid_in, mid_out]. P_raw carries
+  // mid_in, so it must contract with the dual mid_out leg.
+  qlten::Contract(&P_raw, {2}, &sigma_inv_sqrt, {1}, P_l);
 
   TensorT V = V_dag;
   V.Dag();
@@ -575,9 +577,10 @@ inline void BuildProjectorFromR(
 
 template<typename TensorT>
 inline TensorT AsymCTMRGDualIndexCopy(const TensorT &tensor) {
-  // Eq. (26) uses the same projector components on the opposite side of the
-  // old bonds, so only the index directions should be dualized. Dag() flips
-  // directions and conjugates data; the second Conj() cancels the data change.
+  // Low-level helper for cases that need to dualize directions without
+  // changing data. Dag() flips directions and conjugates data; the second
+  // Conj() cancels the data change. The current generic 4x4 move does not use
+  // this in the edge update because P_l and Pinv_l already carry dual legs.
   TensorT out = tensor;
   out.Dag();
   out.GetBlkSparDataTen().Conj();
@@ -632,12 +635,10 @@ inline void UpdateLeftEdgeForLeftMove(
   }
   TensorT A_l_T;
   qlten::Contract(&A_l, {1}, &T, {3}, &A_l_T);//[A_l.up, A_l.down, T.up, T.right, T.down]
-  const TensorT P_l_edge = AsymCTMRGDualIndexCopy(P_l);
-  const TensorT Pinv_l_edge = AsymCTMRGDualIndexCopy(Pinv_l);
   TensorT top_renorm;
-  qlten::Contract(&P_l_edge, {0, 1}, &A_l_T, {0, 2}, &top_renorm);//[chi_top, A_l.down, T.right, T.down]
+  qlten::Contract(&P_l, {0, 1}, &A_l_T, {0, 2}, &top_renorm);//[chi_top, A_l.down, T.right, T.down]
   TensorT out;
-  qlten::Contract(&top_renorm, {1, 3}, &Pinv_l_edge, {0, 1}, &out);//[up, right-to-T, down]
+  qlten::Contract(&top_renorm, {1, 3}, &Pinv_l, {0, 1}, &out);//[up, right-to-T, down]
   *A_l_new = out;
 }
 

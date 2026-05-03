@@ -234,8 +234,9 @@ Returns a copy with dualized index directions while preserving the tensor data.
 Internally it calls `Dag()` and then conjugates the block-sparse data again to
 cancel the data conjugation.
 
-This is used when a projector must be applied from the opposite side of an old
-bond.
+This is a low-level helper for experiments that need to flip only index
+directions. The current generic 4x4 left-move update does not use it, because
+the projectors already carry the correct dual directions for the edge update.
 
 ### `UpdateTopCornerForLeftMove(...)`
 
@@ -262,8 +263,8 @@ A'_L = A_L * T * P_L * Pinv_L
 The current edge update uses:
 
 ```text
-P_l    on the top projector leg after dualizing index directions
-Pinv_l on the bottom projector leg after dualizing index directions
+P_l    on the top projector leg
+Pinv_l on the bottom projector leg
 ```
 
 Output order:
