@@ -1,0 +1,32 @@
+{
+  "output_root": "runs/random_seed_scan",
+  "simple_update_bond_dim": 6,
+  "trg_bond_dim": 48,
+  "mu": [41.0],
+  "delta": [10.0, 20.0, 30.0],
+  "seeds": [1, 2, 3, 4, 5],
+  "max_sweeps": 5000,
+  "trg_steps": 3,
+  "log_every": 100,
+  "trunc_err": 1e-12,
+  "convergence_error": 1e-12,
+  "simple_update_bond_weight_k": -1.0,
+  "trg_bond_weight_k": -1.0,
+  "epsilon_schedule": {
+    "initial": 1e-2,
+    "updates": [
+      {
+        "error_below": 1e-4,
+        "epsilon": 1e-3
+      },
+      {
+        "error_below": 1e-5,
+        "epsilon": 1e-4
+      },
+      {
+        "error_below": 1e-6,
+        "epsilon": 1e-5
+      }
+    ]
+  }
+}
